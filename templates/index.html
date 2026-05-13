@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}SecureSeal — Document Authentication{% endblock %}
+
+{% block content %}
+<div class="page" style="max-width:1100px; padding-top: 1rem;">
+
+  <section class="hero">
+    <div class="hero-badge">Academic Prototype · Counterfeit Detection</div>
+    <h1>Document<br/><span>Authentication</span><br/>System</h1>
+    <p>Three-layer security combining watermarking, steganographic encryption, and OCR-based content validation.</p>
+    <div class="hero-actions">
+      <a href="/seal" class="btn btn-primary">🔏 Seal a Document</a>
+      <a href="/verify" class="btn btn-secondary">🔍 Verify a Document</a>
+    </div>
+  </section>
+
+  <div class="features">
+    <div class="feature-card">
+      <div class="feature-icon">🖼️</div>
+      <div class="feature-title">Watermark Embedding</div>
+      <div class="feature-desc">Logo is blended into the document using alpha compositing. Template matching detects its presence at verification time.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🔐</div>
+      <div class="feature-title">LSB Steganography</div>
+      <div class="feature-desc">Encrypted metadata is hidden in the least significant bits of the red channel — invisible to the human eye.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🗝️</div>
+      <div class="feature-title">Fernet Encryption</div>
+      <div class="feature-desc">Metadata (owner, university, doc_id, timestamp, hash) is encrypted with AES-128-CBC + HMAC-SHA256.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">📝</div>
+      <div class="feature-title">OCR Validation</div>
+      <div class="feature-desc">Tesseract OCR extracts text at sealing time; SHA-256 hash is stored. Verification re-runs OCR and compares hashes.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🧪</div>
+      <div class="feature-title">Multi-Stage Pipeline</div>
+      <div class="feature-desc">Five sequential checks produce one of four verdicts: VALID, INVALID, COUNTERFEIT, or SUSPICIOUS.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🎓</div>
+      <div class="feature-title">Academic Prototype</div>
+      <div class="feature-desc">Built with Flask, OpenCV, Pillow, cryptography, pytesseract, and NumPy as a research demonstration.</div>
+    </div>
+  </div>
+
+  <!-- Decision table -->
+  <div class="card">
+    <div class="card-title">Verdict Decision Matrix</div>
+    <table style="width:100%; border-collapse:collapse;">
+      <thead>
+        <tr>
+          <th style="text-align:left; padding:10px 0; font-family:var(--mono); font-size:0.72rem; color:var(--text-dim); text-transform:uppercase; border-bottom:1px solid var(--border);">Condition</th>
+          <th style="text-align:left; padding:10px 0; font-family:var(--mono); font-size:0.72rem; color:var(--text-dim); text-transform:uppercase; border-bottom:1px solid var(--border);">Verdict</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in [
+          ('No watermark detected', 'INVALID', '#ff4757'),
+          ('Watermark present, no stego data', 'TAMPERED', '#ff6b35'),
+          ('Stego extraction fails', 'TAMPERED', '#ff6b35'),
+          ('Decryption fails (wrong key/tampered)', 'COUNTERFEIT', '#c0392b'),
+          ('Metadata fields missing/mismatched', 'COUNTERFEIT', '#c0392b'),
+          ('OCR hash mismatch', 'SUSPICIOUS', '#f0c040'),
+          ('All 5 checks pass', 'VALID', '#00c896'),
+        ] %}
+        <tr>
+          <td style="padding:10px 0; font-size:0.87rem; border-bottom:1px solid var(--border);">{{ row[0] }}</td>
+          <td style="padding:10px 0; border-bottom:1px solid var(--border);">
+            <span style="font-family:var(--mono); font-size:0.78rem; font-weight:700; color:{{ row[2] }}; background:{{ row[2] }}22; padding:3px 10px; border-radius:4px;">{{ row[1] }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Tech stack -->
+  <div class="card">
+    <div class="card-title">Technology Stack</div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+      {% for tech in ['Python 3', 'Flask', 'OpenCV', 'NumPy', 'Pillow', 'Fernet / cryptography', 'pytesseract', 'hashlib (SHA-256)'] %}
+      <span style="background:var(--panel); border:1px solid var(--border-bright); border-radius:4px; padding:5px 12px; font-family:var(--mono); font-size:0.75rem; color:var(--text-dim);">{{ tech }}</span>
+      {% endfor %}
+    </div>
+  </div>
+
+</div>
+{% endblock %}

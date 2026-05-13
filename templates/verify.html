@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}SecureSeal — Verify Document{% endblock %}
+
+{% block content %}
+<div class="page">
+
+  <div class="page-header">
+    <h1>🔍 Verify a Document</h1>
+    <p>Upload a (potentially sealed) document and the original institution logo to run the 5-step authentication pipeline.</p>
+  </div>
+
+  <div class="alert alert-error" id="verify-error"></div>
+
+  <!-- Upload Section -->
+  <div class="card" id="verify-form">
+    <div class="card-title">Upload Files for Verification</div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>Document to Verify</label>
+        <div class="dropzone" data-preview="vdoc-preview">
+          <input type="file" id="v-doc-file" accept=".png,.jpg,.jpeg,.bmp,.tiff"/>
+          <div class="dropzone-icon">🔍</div>
+          <div class="dropzone-text">Drop document here or click</div>
+          <div class="dropzone-sub">The sealed (or suspect) document image</div>
+          <div class="dropzone-filename"></div>
+        </div>
+        <img class="img-preview" id="vdoc-preview" alt="Document preview"/>
+      </div>
+      <div class="form-group">
+        <label>Reference Logo</label>
+        <div class="dropzone" data-preview="vlogo-preview">
+          <input type="file" id="v-logo-file" accept=".png,.jpg,.jpeg,.bmp"/>
+          <div class="dropzone-icon">🏛️</div>
+          <div class="dropzone-text">Drop logo here or click</div>
+          <div class="dropzone-sub">Same logo used during sealing</div>
+          <div class="dropzone-filename"></div>
+        </div>
+        <img class="img-preview" id="vlogo-preview" alt="Logo preview"/>
+      </div>
+    </div>
+
+    <div style="background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px 14px; margin-bottom:1.25rem;">
+      <div style="font-family:var(--mono); font-size:0.72rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:6px;">What will be checked</div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <span class="chip chip-pass">① Watermark</span>
+        <span class="chip chip-pass">② Stego Data</span>
+        <span class="chip chip-pass">③ Decryption</span>
+        <span class="chip chip-pass">④ Metadata</span>
+        <span class="chip chip-pass">⑤ OCR Hash</span>
+      </div>
+    </div>
+
+    <button class="btn btn-primary btn-full" id="verify-btn" onclick="verifyDocument()">
+      🔍 Run Verification Pipeline
+    </button>
+  </div>
+
+  <!-- Loader -->
+  <div class="loader" id="verify-loader">
+    <div class="spinner"></div>
+    <div class="loader-text" id="vloader-msg">Initializing verification...</div>
+  </div>
+
+  <!-- Result -->
+  <div id="verify-result" class="hidden">
+
+    <!-- Big result badge -->
+    <div id="result-badge" class="result-badge" style="color:#888;">
+      <div class="result-icon" id="r-icon">?</div>
+      <div class="result-label" id="r-label">PROCESSING</div>
+      <div class="result-explanation" id="r-explanation">Running checks...</div>
+    </div>
+
+    <!-- Steps breakdown -->
+    <div class="card">
+      <div class="card-title">Verification Steps</div>
+      <div style="font-family:var(--mono); font-size:0.72rem; color:var(--text-dim); margin-bottom:1rem;" id="steps-summary"></div>
+      <ul class="step-list" id="result-steps"></ul>
+    </div>
+
+    <!-- Metadata (if available) -->
+    <div class="card hidden" id="meta-card">
+      <div class="card-title">Decrypted Metadata</div>
+      <table class="meta-table" id="result-metadata"></table>
+    </div>
+
+    <!-- OCR Info (if available) -->
+    <div class="card hidden" id="ocr-card">
+      <div class="card-title">OCR Validation Details</div>
+      <table class="meta-table" id="ocr-meta"></table>
+      <div class="hidden" id="ocr-text-section">
+        <div style="font-family:var(--mono); font-size:0.72rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.08em; margin-top:1rem; margin-bottom:4px;">Extracted Text (truncated)</div>
+        <div class="ocr-text" id="ocr-text-content"></div>
+      </div>
+    </div>
+
+    <button class="btn btn-secondary btn-full" onclick="resetVerify()" style="margin-top:0.5rem;">🔄 Verify Another Document</button>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const vLoaderMsgs = [
+  'Analyzing watermark pattern...',
+  'Scanning pixel LSBs...',
+  'Decrypting payload...',
+  'Validating metadata fields...',
+  'Running OCR engine...',
+];
+let vLoaderIdx = 0;
+let vLoaderTimer = null;
+
+function startLoaderCycle() {
+  vLoaderIdx = 0;
+  document.getElementById('vloader-msg').textContent = vLoaderMsgs[0];
+  vLoaderTimer = setInterval(() => {
+    vLoaderIdx = (vLoaderIdx + 1) % vLoaderMsgs.length;
+    document.getElementById('vloader-msg').textContent = vLoaderMsgs[vLoaderIdx];
+  }, 800);
+}
+
+function stopLoaderCycle() {
+  if (vLoaderTimer) clearInterval(vLoaderTimer);
+}
+
+const resultConfig = {
+  VALID:       { bg: 'rgba(0,200,150,0.08)',   border: 'rgba(0,200,150,0.4)',  color: '#00c896' },
+  INVALID:     { bg: 'rgba(255,71,87,0.08)',   border: 'rgba(255,71,87,0.4)',  color: '#ff4757' },
+  TAMPERED:    { bg: 'rgba(255,107,53,0.08)',  border: 'rgba(255,107,53,0.4)', color: '#ff6b35' },
+  COUNTERFEIT: { bg: 'rgba(192,57,43,0.08)',   border: 'rgba(192,57,43,0.4)',  color: '#c0392b' },
+  SUSPICIOUS:  { bg: 'rgba(240,192,64,0.08)',  border: 'rgba(240,192,64,0.4)', color: '#f0c040' },
+};
+
+const resultIcons = {
+  VALID: '✅', INVALID: '❌', TAMPERED: '⚠️', COUNTERFEIT: '🚫', SUSPICIOUS: '🔶'
+};
+
+async function verifyDocument() {
+  const docFile = document.getElementById('v-doc-file').files[0];
+  const logoFile = document.getElementById('v-logo-file').files[0];
+  const errEl = document.getElementById('verify-error');
+  errEl.className = 'alert alert-error';
+
+  if (!docFile) return showVError('Please upload a document image to verify.');
+  if (!logoFile) return showVError('Please upload the reference logo image.');
+
+  document.getElementById('verify-form').classList.add('hidden');
+  document.getElementById('verify-result').classList.add('hidden');
+  document.getElementById('verify-loader').classList.add('active');
+  document.getElementById('verify-btn').disabled = true;
+  startLoaderCycle();
+
+  const fd = new FormData();
+  fd.append('document', docFile);
+  fd.append('logo', logoFile);
+
+  try {
+    const resp = await fetch('/verify', { method: 'POST', body: fd });
+    const data = await resp.json();
+    stopLoaderCycle();
+    document.getElementById('verify-loader').classList.remove('active');
+
+    if (!data.success) {
+      showVError(data.error || 'Unknown error');
+      document.getElementById('verify-form').classList.remove('hidden');
+      document.getElementById('verify-btn').disabled = false;
+      return;
+    }
+
+    renderResult(data);
+
+  } catch(e) {
+    stopLoaderCycle();
+    document.getElementById('verify-loader').classList.remove('active');
+    document.getElementById('verify-form').classList.remove('hidden');
+    document.getElementById('verify-btn').disabled = false;
+    showVError('Network error: ' + e.message);
+  }
+}
+
+function renderResult(data) {
+  const result = data.result;
+  const cfg = resultConfig[result] || resultConfig.INVALID;
+
+  // Badge
+  const badge = document.getElementById('result-badge');
+  badge.style.background = cfg.bg;
+  badge.style.borderColor = cfg.border;
+  badge.style.color = cfg.color;
+  document.getElementById('r-icon').textContent = resultIcons[result] || '?';
+  document.getElementById('r-label').textContent = result;
+  document.getElementById('r-explanation').textContent = data.explanation || '';
+
+  // Steps summary
+  document.getElementById('steps-summary').textContent =
+    `${data.steps_passed} of ${data.steps_total} checks passed`;
+
+  // Steps list
+  const stepsHtml = (data.steps || []).map((s, i) => {
+    let chipClass = 'chip-pass';
+    if (s.status === 'FAIL') chipClass = 'chip-fail';
+    else if (s.status === 'WARN') chipClass = 'chip-warn';
+    else if (s.status === 'ERROR') chipClass = 'chip-error';
+    return `<li class="step-item">
+      <div class="step-number">${i+1}</div>
+      <div class="step-content">
+        <div class="step-name">${s.icon || ''} ${s.name}</div>
+        <div class="step-detail">${s.detail || ''}</div>
+      </div>
+      <span class="chip ${chipClass}">${s.status}</span>
+    </li>`;
+  }).join('');
+  document.getElementById('result-steps').innerHTML = stepsHtml;
+
+  // Metadata
+  if (data.metadata) {
+    const mc = document.getElementById('meta-card');
+    mc.classList.remove('hidden');
+    document.getElementById('result-metadata').innerHTML =
+      Object.entries(data.metadata).map(([k,v]) =>
+        `<tr><td>${k}</td><td>${v}</td></tr>`
+      ).join('');
+  }
+
+  // OCR info
+  if (data.ocr_info && !data.ocr_info.error) {
+    const oc = document.getElementById('ocr-card');
+    oc.classList.remove('hidden');
+    const oi = data.ocr_info;
+    const oRows = [
+      ['Match', oi.match ? '✓ Yes' : '✗ No'],
+      ['Chars extracted', oi.char_count ?? '–'],
+      ['Computed hash', (oi.computed_hash || '').slice(0,32) + '...'],
+      ['Stored hash', (oi.stored_hash || '').slice(0,32) + '...'],
+    ];
+    document.getElementById('ocr-meta').innerHTML = oRows.map(([k,v]) =>
+      `<tr><td>${k}</td><td>${v}</td></tr>`
+    ).join('');
+
+    if (oi.extracted_text) {
+      document.getElementById('ocr-text-section').classList.remove('hidden');
+      document.getElementById('ocr-text-content').textContent = oi.extracted_text;
+    }
+  }
+
+  document.getElementById('verify-result').classList.remove('hidden');
+}
+
+function showVError(msg) {
+  const el = document.getElementById('verify-error');
+  el.textContent = '⚠ ' + msg;
+  el.classList.add('active');
+}
+
+function resetVerify() {
+  document.getElementById('verify-result').classList.add('hidden');
+  document.getElementById('verify-error').classList.remove('active');
+  document.getElementById('verify-form').classList.remove('hidden');
+  document.getElementById('verify-btn').disabled = false;
+  document.getElementById('v-doc-file').value = '';
+  document.getElementById('v-logo-file').value = '';
+  ['vdoc-preview','vlogo-preview'].forEach(id => {
+    const el = document.getElementById(id);
+    el.src=''; el.classList.remove('active');
+  });
+  document.querySelectorAll('.dropzone-filename').forEach(el => el.style.display='none');
+  ['meta-card','ocr-card','ocr-text-section'].forEach(id =>
+    document.getElementById(id).classList.add('hidden')
+  );
+}
+</script>
+{% endblock %}
